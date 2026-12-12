@@ -221,6 +221,20 @@ def test_progress_eating_out_meal_log_and_history_grounding() -> None:
         assert log_res.grounded_data["new_daily_kcal"] == 735.0
 
 
+def test_meal_log_fallback_reply_has_clean_numbers() -> None:
+    coach = CoachAgent(gemini_client=GeminiClient(api_key="", trace_sink=lambda _: None))
+    profile = _make_profile()
+
+    res = coach.respond(
+        "Maine lunch mein 2 roti aur 1 daal moong khai", profile, daily_logged_kcal=120.0
+    )
+    assert res.intent == CoachIntent.MEAL_LOG
+    assert res.used_fallback is True
+    assert "(240 kcal)" in res.reply
+    assert "total 435 kcal" in res.reply
+    assert ".0 kcal" not in res.reply
+
+
 def test_mood_and_billing_fallbacks() -> None:
     coach = CoachAgent(gemini_client=GeminiClient(api_key="", trace_sink=lambda _: None))
     profile = _make_profile()

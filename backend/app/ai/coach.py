@@ -186,10 +186,11 @@ class CoachAgent:
                 "daily_target_kcal": targets.calories,
             }
             if items:
-                summary = ", ".join(f"{i.servings:g}x {i.name} ({i.kcal} kcal)" for i in items)
+                summary = ", ".join(f"{i.servings:g}x {i.name} ({i.kcal:g} kcal)" for i in items)
                 fallback = (
-                    f"Meal note ho gaya: {summary} — total {logged_kcal} kcal. "
-                    f"Aaj ke target ({targets.calories} kcal) mein se {remaining} kcal baki hain."
+                    f"Meal note ho gaya: {summary} — total {logged_kcal:g} kcal. "
+                    f"Aaj ke target ({targets.calories} kcal) mein se {remaining:g} kcal "
+                    "baki hain."
                 )
             else:
                 fallback = (

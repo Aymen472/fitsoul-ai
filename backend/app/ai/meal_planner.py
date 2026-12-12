@@ -27,6 +27,21 @@ MAX_FALLBACK_SERVINGS = 5.0
 MAX_ITEMS_PER_MEAL = 8
 LOW_SODIUM_CUTOFF_MG = 350.0
 
+# Share of the daily calorie target each meal should roughly carry. With slot caps on,
+# a meal may grow to SLOT_CAP_SLACK times its share, so no single meal swallows the day.
+MEAL_CALORIE_SHARES: dict[MealType, float] = {
+    MealType.BREAKFAST: 0.25,
+    MealType.LUNCH: 0.32,
+    MealType.SNACK: 0.13,
+    MealType.DINNER: 0.30,
+}
+SLOT_CAP_SLACK = 1.3
+# Protein ceiling as a multiple of the daily protein target, to avoid 2x-protein days.
+MAX_PROTEIN_RATIO = 1.6
+# Seed rotations tried per day before giving up; offsets keep each day distinct.
+FALLBACK_ROTATION_TRIES = 12
+FALLBACK_ROTATION_STRIDE = 7
+
 
 class GroceryItem(BaseModel):
     """Aggregated weekly grocery item derived from validated meal plans."""
@@ -97,6 +112,8 @@ class _FallbackBuilder:
         profile: UserProfile,
         targets: NutritionTargets,
         allowed_foods: list[FoodItem],
+        *,
+        balanced_slots: bool = True,
     ) -> None:
         self.profile = profile
         self.targets = targets
@@ -106,6 +123,15 @@ class _FallbackBuilder:
         self.min_kcal = max(self.floor, targets.calories * 0.97)
         self.carb_restricted = bool({"pcos", "diabetes_t2"} & set(targets.applied_rules))
         self.max_daily_carbs = targets.carbs_g * 1.03 if self.carb_restricted else float("inf")
+        self.max_protein = targets.protein_g * MAX_PROTEIN_RATIO
+        self.slot_caps: dict[MealType, float] | None = (
+            {
+                meal_type: targets.calories * share * SLOT_CAP_SLACK
+                for meal_type, share in MEAL_CALORIE_SHARES.items()
+            }
+            if balanced_slots
+            else None
+        )
 
         self.meals: dict[MealType, dict[str, float]] = {
             MealType.BREAKFAST: {},
@@ -114,56 +140,85 @@ class _FallbackBuilder:
             MealType.DINNER: {},
         }
         self.by_id = {f.id: f for f in allowed_foods}
+        self._macro_cache: dict[tuple[str, float], tuple[float, float, float, float]] = {}
+        self._snap: (
+            tuple[tuple[float, float, float, float], dict[MealType, tuple[float, float]]] | None
+        ) = None
+
+    def _macros(self, food: FoodItem, servings: float) -> tuple[float, float, float, float]:
+        """(kcal, protein, carbs, sodium) for a serving count, rounded exactly like
+        FoodItem.scale so totals match the validator, but cached and without building
+        a pydantic model for every candidate step (the greedy loops call this a lot)."""
+        key = (food.id, servings)
+        cached = self._macro_cache.get(key)
+        if cached is None:
+            cached = (
+                round(food.kcal * servings, 1),
+                round(food.protein * servings, 1),
+                round(food.carbs * servings, 1),
+                round(food.sodium_mg * servings, 1),
+            )
+            self._macro_cache[key] = cached
+        return cached
+
+    def _snapshot(
+        self,
+    ) -> tuple[tuple[float, float, float, float], dict[MealType, tuple[float, float]]]:
+        """Day totals (kcal, protein, carbs, sodium) and per-meal (kcal, carbs), cached
+        until the next change to self.meals (see _invalidate)."""
+        if self._snap is None:
+            kcal = protein = carbs = sodium = 0.0
+            per_meal: dict[MealType, tuple[float, float]] = {}
+            for meal_type, slot in self.meals.items():
+                meal_kcal = meal_carbs = 0.0
+                for food_id, servings in slot.items():
+                    m_kcal, m_protein, m_carbs, m_sodium = self._macros(
+                        self.by_id[food_id], servings
+                    )
+                    kcal += m_kcal
+                    protein += m_protein
+                    carbs += m_carbs
+                    sodium += m_sodium
+                    meal_kcal += m_kcal
+                    meal_carbs += m_carbs
+                per_meal[meal_type] = (meal_kcal, meal_carbs)
+            self._snap = ((kcal, protein, carbs, sodium), per_meal)
+        return self._snap
+
+    def _invalidate(self) -> None:
+        self._snap = None
+
+    def _set_servings(self, meal_type: MealType, food_id: str, servings: float) -> None:
+        slot = self.meals[meal_type]
+        if servings <= 0:
+            slot.pop(food_id, None)
+        else:
+            slot[food_id] = servings
+        self._invalidate()
 
     def _totals(self) -> tuple[float, float, float, float]:
-        kcal = 0.0
-        protein = 0.0
-        carbs = 0.0
-        sodium = 0.0
-        for slot in self.meals.values():
-            for food_id, servings in slot.items():
-                scaled = self.by_id[food_id].scale(servings)
-                kcal += scaled.kcal
-                protein += scaled.protein
-                carbs += scaled.carbs
-                sodium += scaled.sodium_mg
-        return kcal, protein, carbs, sodium
+        return self._snapshot()[0]
 
     def _totals_with(
         self, meal_type: MealType, food: FoodItem, new_servings: float
-    ) -> tuple[float, float, float, float, float]:
-        """Compute exact post-update daily totals and target meal carbs without rounding drift."""
-        kcal = 0.0
-        protein = 0.0
-        carbs = 0.0
-        sodium = 0.0
-        meal_carbs = 0.0
-        for slot_type, slot in self.meals.items():
-            seen_target = False
-            for fid, srv in slot.items():
-                effective = new_servings if (slot_type == meal_type and fid == food.id) else srv
-                if slot_type == meal_type and fid == food.id:
-                    seen_target = True
-                scaled = self.by_id[fid].scale(effective)
-                kcal += scaled.kcal
-                protein += scaled.protein
-                carbs += scaled.carbs
-                sodium += scaled.sodium_mg
-                if slot_type == meal_type:
-                    meal_carbs += scaled.carbs
-            if slot_type == meal_type and not seen_target:
-                scaled = food.scale(new_servings)
-                kcal += scaled.kcal
-                protein += scaled.protein
-                carbs += scaled.carbs
-                sodium += scaled.sodium_mg
-                meal_carbs += scaled.carbs
+    ) -> tuple[float, float, float, float, float, float]:
+        """Post-update daily totals plus the target meal's carbs and kcal, computed as
+        cached totals minus this food's current contribution plus its new one."""
+        (kcal, protein, carbs, sodium), per_meal = self._snapshot()
+        meal_kcal, meal_carbs = per_meal[meal_type]
+        current = self.meals[meal_type].get(food.id, 0.0)
+        if current > 0:
+            o_kcal, o_protein, o_carbs, o_sodium = self._macros(food, current)
+        else:
+            o_kcal = o_protein = o_carbs = o_sodium = 0.0
+        n_kcal, n_protein, n_carbs, n_sodium = self._macros(food, new_servings)
         return (
-            round(kcal, 1),
-            round(protein, 1),
-            round(carbs, 1),
-            round(sodium, 1),
-            round(meal_carbs, 1),
+            round(kcal - o_kcal + n_kcal, 1),
+            round(protein - o_protein + n_protein, 1),
+            round(carbs - o_carbs + n_carbs, 1),
+            round(sodium - o_sodium + n_sodium, 1),
+            round(meal_carbs - o_carbs + n_carbs, 1),
+            round(meal_kcal - o_kcal + n_kcal, 1),
         )
 
     def _can_add(self, meal_type: MealType, food: FoodItem, delta: float) -> bool:
@@ -175,8 +230,14 @@ class _FallbackBuilder:
         if new_servings > MAX_FALLBACK_SERVINGS:
             return False
 
-        kcal, _, carbs, sodium, meal_carbs = self._totals_with(meal_type, food, new_servings)
+        kcal, protein, carbs, sodium, meal_carbs, meal_kcal = self._totals_with(
+            meal_type, food, new_servings
+        )
         if kcal > self.max_kcal:
+            return False
+        if self.slot_caps is not None and meal_kcal > self.slot_caps[meal_type]:
+            return False
+        if protein > self.max_protein and food.protein > 0:
             return False
         if sodium > self.targets.sodium_mg_max:
             return False
@@ -190,8 +251,8 @@ class _FallbackBuilder:
     def _try_add(self, meal_type: MealType, food: FoodItem, delta: float) -> bool:
         if not self._can_add(meal_type, food, delta):
             return False
-        slot = self.meals[meal_type]
-        slot[food.id] = round(slot.get(food.id, 0.0) + delta, 2)
+        current = self.meals[meal_type].get(food.id, 0.0)
+        self._set_servings(meal_type, food.id, round(current + delta, 2))
         return True
 
     def _seed_slot(self, meal_type: MealType, candidates: list[FoodItem], day_index: int) -> None:
@@ -234,6 +295,49 @@ class _FallbackBuilder:
                         break
             if not progressed:
                 break
+
+    def _repair_protein(self, pool: list[FoodItem], meal_order: list[MealType]) -> None:
+        """Swap low-protein calories for lean protein until the protein target is met.
+
+        Earlier greedy steps can spend the calorie budget on carbs/fats first. Here we
+        add a lean protein step when it fits; when it does not, we free room by trimming
+        up to one full serving of the least protein-dense item that is less dense than the
+        best protein on offer, so every swap strictly raises protein per calorie. (Whole
+        servings keep the loop short; the caller tops calories back up afterwards.)
+        """
+        if not pool:
+            return
+        best_density = max(f.protein / max(f.kcal, 1.0) for f in pool)
+        for _ in range(400):
+            if self._totals()[1] >= self.targets.protein_g:
+                return
+            added = any(
+                self._try_add(meal_type, food, SERVING_STEP)
+                for meal_type in meal_order
+                for food in pool
+            )
+            if added:
+                continue
+
+            victim: tuple[float, MealType, str] | None = None
+            for meal_type, slot in self.meals.items():
+                for food_id, servings in slot.items():
+                    if servings <= SERVING_STEP and len(slot) == 1:
+                        continue
+                    food = self.by_id[food_id]
+                    density = food.protein / max(food.kcal, 1.0)
+                    if density >= best_density:
+                        continue
+                    if victim is None or density < victim[0]:
+                        victim = (density, meal_type, food_id)
+            if victim is None:
+                return
+            _, meal_type, food_id = victim
+            slot = self.meals[meal_type]
+            current = slot[food_id]
+            # Never empty a meal: a sole item keeps at least one serving step.
+            floor = SERVING_STEP if len(slot) == 1 else 0.0
+            self._set_servings(meal_type, food_id, round(max(floor, current - 1.0), 2))
 
     def build(self, day_index: int = 0) -> RawDailyMealPlan:
         """Assemble and adjust a deterministic, rule-compliant 4-meal plan."""
@@ -339,12 +443,24 @@ class _FallbackBuilder:
                 f.id,
             ),
         )
+        calorie_order = [MealType.SNACK, MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER]
         self._boost_from_pool(
             calorie_pool,
-            [MealType.SNACK, MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER],
+            calorie_order,
             lambda: self._totals()[0] < self.min_kcal,
             prefer_existing=False,
         )
+
+        # Step 4: if the budget was spent before protein was reached, swap toward lean
+        # protein, then top calories back up (the refill never lowers protein).
+        if self._totals()[1] < self.targets.protein_g:
+            self._repair_protein(high_density_proteins or lean_proteins, meal_order)
+            self._boost_from_pool(
+                calorie_pool,
+                calorie_order,
+                lambda: self._totals()[0] < self.min_kcal,
+                prefer_existing=False,
+            )
 
         # Safety trim if slightly above upper bound while keeping protein target & non-empty meals
         while self._totals()[0] > self.max_kcal:
@@ -359,10 +475,7 @@ class _FallbackBuilder:
                     if self._totals()[1] - step_food.protein < self.targets.protein_g:
                         continue
                     new_servings = round(current - SERVING_STEP, 2)
-                    if new_servings <= 0:
-                        del slot[food_id]
-                    else:
-                        slot[food_id] = new_servings
+                    self._set_servings(meal_type, food_id, new_servings)
                     trimmed = True
                     break
                 if trimmed:
@@ -397,8 +510,30 @@ def build_fallback_meal_plan(
     allowed_foods: list[FoodItem],
     day_index: int = 0,
 ) -> RawDailyMealPlan:
-    """Build a deterministic, rule-compliant Pakistani meal plan without calling an LLM."""
-    return _FallbackBuilder(profile, targets, allowed_foods).build(day_index=day_index)
+    """Build a deterministic, rule-compliant Pakistani meal plan without calling an LLM.
+
+    A single greedy pass can dead-end for some seeds (e.g. a carb-heavy start leaves no
+    calorie room to reach the protein target). So we try balanced meal slots first, then
+    a few other seed rotations, then unbalanced slots, and return the first plan the
+    deterministic validator accepts. If none pass, the first attempt is returned and the
+    caller's validation reports why.
+    """
+    first_plan: RawDailyMealPlan | None = None
+    for balanced_slots in (True, False):
+        for attempt in range(FALLBACK_ROTATION_TRIES):
+            seed = day_index + attempt * FALLBACK_ROTATION_STRIDE
+            raw = _FallbackBuilder(
+                profile, targets, allowed_foods, balanced_slots=balanced_slots
+            ).build(day_index=seed)
+            if first_plan is None:
+                first_plan = raw
+            validation = validate_meal_plan(
+                raw, profile, targets, allowed_foods, used_fallback=True, attempts_used=1
+            )
+            if validation.is_valid:
+                return raw
+    assert first_plan is not None
+    return first_plan
 
 
 class AIMealPlanner:

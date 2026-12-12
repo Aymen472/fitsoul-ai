@@ -441,3 +441,51 @@ def test_weekly_plan_and_grocery_list_aggregation() -> None:
         1,
     )
     assert first_item.total_grams == expected_grams
+
+
+# Profiles whose later week days used to fail validation (protein target missed) and
+# crash POST /meal-plans/{user_id}/weekly before the fallback protein-repair step.
+WEEKLY_REGRESSION_LABELS = {
+    "02_pcos_veg",
+    "03_pcos_eggetarian",
+    "06_hypertension_male",
+    "15_muscle_gain_female_egg",
+    "18_dairy_allergy_male",
+}
+
+
+@pytest.mark.parametrize(
+    ("label", "profile"),
+    [
+        (label, profile)
+        for label, profile in TWENTY_TEST_PROFILES
+        if label in WEEKLY_REGRESSION_LABELS
+    ],
+)
+def test_fallback_weekly_plan_is_valid_for_every_day(label: str, profile: UserProfile) -> None:
+    targets = get_nutrition_targets(profile)
+    planner = AIMealPlanner(gemini_client=GeminiClient(api_key="", trace_sink=lambda _: None))
+
+    weekly = planner.generate_weekly_plan(profile, days=7)
+
+    assert len(weekly.days) == 7
+    for day_number, day in enumerate(weekly.days, start=1):
+        assert day.total_protein_g >= targets.protein_g, f"{label} day {day_number}: low protein"
+        assert abs(day.total_kcal - targets.calories) <= targets.calories * 0.05, (
+            f"{label} day {day_number}: {day.total_kcal} outside ±5% of {targets.calories}"
+        )
+
+
+def test_fallback_plan_spreads_calories_across_meals() -> None:
+    profile = _make_profile(conditions=[MedicalCondition.PCOS])
+    targets = get_nutrition_targets(profile)
+    planner = AIMealPlanner(gemini_client=GeminiClient(api_key="", trace_sink=lambda _: None))
+
+    weekly = planner.generate_weekly_plan(profile, days=7)
+
+    for day in weekly.days:
+        assert day.total_protein_g <= targets.protein_g * 1.6
+        for meal in day.meals:
+            share = meal.kcal / day.total_kcal
+            assert share <= 0.45, f"{meal.meal_type} carries {share:.0%} of the day"
+            assert share >= 0.08, f"{meal.meal_type} carries only {share:.0%} of the day"
