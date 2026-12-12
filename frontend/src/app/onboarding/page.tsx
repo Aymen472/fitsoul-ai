@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, ShieldAlert } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Badge } from "@/components/ui/badge";
@@ -55,7 +55,9 @@ export default function OnboardingPage() {
   const [goal, setGoal] = useState<Goal>("lose");
   const [dietType, setDietType] = useState<DietType>("non_veg");
   const [timezone, setTimezone] = useState("Asia/Karachi");
-  const [conditions, setConditions] = useState<MedicalCondition[]>(["pcos"]);
+  // New users start with no conditions selected: a pre-ticked condition would silently
+  // apply its clinical rules (e.g. PCOS carb caps) to people who do not have it.
+  const [conditions, setConditions] = useState<MedicalCondition[]>([]);
   const [highRiskConditions, setHighRiskConditions] = useState<HighRiskCondition[]>([]);
   const [isPregnant, setIsPregnant] = useState(false);
   const [onRegularMedication, setOnRegularMedication] = useState(false);
@@ -65,6 +67,13 @@ export default function OnboardingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedResult, setSavedResult] = useState<ProfileRecord | null>(null);
+  const savedBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (savedResult) {
+      savedBannerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [savedResult]);
 
   useEffect(() => {
     if (profileRecord) {
@@ -206,6 +215,7 @@ export default function OnboardingPage() {
       </div>
 
       {savedResult && (
+        <div ref={savedBannerRef} className="scroll-mt-20">
         <Card className="border-[#0f766e]/30 bg-[#f0f7f4]">
           <CardHeader>
             <div className="flex items-center gap-2 text-[#0f766e]">
@@ -229,6 +239,7 @@ export default function OnboardingPage() {
             </Link>
           </CardContent>
         </Card>
+        </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">

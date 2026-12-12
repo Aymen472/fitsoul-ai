@@ -150,9 +150,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
       saveLocalSession(localUser);
       setUser(localUser);
-      return refreshProfile(localUser.id);
+
+      // Fetch directly (not via refreshProfile) so a backend outage is reported on the
+      // login form instead of silently sending an existing user to onboarding.
+      setIsProfileLoading(true);
+      try {
+        const fetched = await getProfile(localUser.id);
+        setProfileRecord(fetched);
+        return fetched;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          setProfileRecord(null);
+          return null;
+        }
+        throw new Error(
+          "Backend server se connect nahi ho saka. Thori dair baad dobara try karein.",
+        );
+      } finally {
+        setIsProfileLoading(false);
+      }
     },
-    [refreshProfile],
+    [],
   );
 
   const sendSupabaseMagicLink = useCallback(async (email: string): Promise<void> => {

@@ -136,7 +136,7 @@ export default function NotificationsPage() {
   const [selectedTemplate, setSelectedTemplate] = useState("fitsoul_meal_reminder");
   const [previewResult, setPreviewResult] = useState<SendNotificationResponse | null>(null);
 
-  const [loadingPage, setLoadingPage] = useState(false);
+  const [loadingPage, setLoadingPage] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sendingPreview, setSendingPreview] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -526,7 +526,9 @@ export default function NotificationsPage() {
               <CardDescription className="text-xs">
                 {schedulePreview
                   ? `Local time: ${schedulePreview.local_time} — ${schedulePreview.due_jobs.length} slot(s) currently due.`
-                  : "Loading your timezone schedule..."}
+                  : loadingPage
+                    ? "Loading your timezone schedule..."
+                    : "Schedule abhi load nahi ho saka — Refresh dabayein."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
@@ -553,7 +555,9 @@ export default function NotificationsPage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">Schedule preview unavailable.</p>
+                <p className="text-xs text-slate-500">
+                  {loadingPage ? "Schedule load ho raha hai..." : "Schedule preview unavailable."}
+                </p>
               )}
             </CardContent>
           </Card>

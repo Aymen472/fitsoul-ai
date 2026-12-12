@@ -58,7 +58,7 @@ export default function BillingPage() {
   const [selectedProviders, setSelectedProviders] = useState<Record<string, PaymentProvider>>({});
   const [activeCheckout, setActiveCheckout] = useState<CheckoutResponse | null>(null);
 
-  const [loadingPage, setLoadingPage] = useState(false);
+  const [loadingPage, setLoadingPage] = useState(true);
   const [submittingAction, setSubmittingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -446,6 +446,13 @@ export default function BillingPage() {
       )}
 
       {/* Paid Plans Grid */}
+      {loadingPage && paidPlans.length === 0 && (
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-slate-500">
+            Subscription plans load ho rahe hain...
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         {paidPlans.map((plan) => {
           const selectedProvider =

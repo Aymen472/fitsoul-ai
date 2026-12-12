@@ -1,4 +1,4 @@
-import type { GroceryItem, ValidatedMealPlan } from "@/lib/api";
+import type { GroceryItem, ProfileRecord, ValidatedMealPlan, WeeklyMealPlan } from "@/lib/api";
 
 export interface GroceryCategoryGroup {
   category: string;
@@ -17,13 +17,16 @@ const GROCERY_CATEGORY_LABELS: Record<string, string> = {
   rice: "Rice & Pulao",
   daal: "Daal & Lentils",
   chicken: "Chicken & Poultry",
-  meat: "Meat (Beef & Mutton)",
+  // The food DB groups chicken, beef, mutton, fish and prawns under "meat".
+  meat: "Meat, Chicken & Fish",
   fish: "Fish & Seafood",
   eggs_dairy: "Eggs, Milk & Dahi",
   sabzi: "Vegetables & Sabzi",
   fruit: "Fresh Fruits",
   snacks: "Healthy Snacks & Nuts",
+  street_food: "Street Food",
   salad_condiment: "Salads, Raita & Chutneys",
+  beverage: "Chai & Drinks",
   beverages: "Chai & Drinks",
   fats_oils: "Fats & Oils",
   sweets: "Occasional Sweets",
@@ -173,6 +176,78 @@ export function saveCheckedGroceries(
   }
   try {
     window.localStorage.setItem(groceryStorageKey(userId), JSON.stringify(checked));
+  } catch {
+    // Ignore storage quota / private browsing errors cleanly.
+  }
+}
+
+/**
+ * Fingerprint of everything that shapes a meal plan. A cached plan is reused only while
+ * this matches, so editing the profile (weight, conditions, diet, allergies) forces a new plan.
+ */
+export function buildMealPlanSignature(record: ProfileRecord): string {
+  const p = record.profile;
+  const t = record.targets;
+  return JSON.stringify([
+    t.calories,
+    t.protein_g,
+    t.carbs_g,
+    t.fat_g,
+    t.sodium_mg_max,
+    t.max_carbs_per_meal_g,
+    [...t.applied_rules].sort(),
+    p.diet_type,
+    [...p.allergies].sort(),
+    [...p.dislikes].sort(),
+  ]);
+}
+
+interface CachedWeeklyPlan {
+  signature: string;
+  plan: WeeklyMealPlan;
+}
+
+function weeklyPlanStorageKey(userId: string): string {
+  return `fitsoul_weekly_plan_v1:${userId}`;
+}
+
+export function loadCachedWeeklyPlan(userId: string, signature: string): WeeklyMealPlan | null {
+  if (typeof window === "undefined" || !userId) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(weeklyPlanStorageKey(userId));
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<CachedWeeklyPlan> | null;
+    if (
+      !parsed ||
+      parsed.signature !== signature ||
+      !parsed.plan ||
+      !Array.isArray(parsed.plan.days) ||
+      parsed.plan.days.length === 0 ||
+      !Array.isArray(parsed.plan.grocery_list)
+    ) {
+      return null;
+    }
+    return parsed.plan;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedWeeklyPlan(
+  userId: string,
+  signature: string,
+  plan: WeeklyMealPlan,
+): void {
+  if (typeof window === "undefined" || !userId) {
+    return;
+  }
+  try {
+    const payload: CachedWeeklyPlan = { signature, plan };
+    window.localStorage.setItem(weeklyPlanStorageKey(userId), JSON.stringify(payload));
   } catch {
     // Ignore storage quota / private browsing errors cleanly.
   }

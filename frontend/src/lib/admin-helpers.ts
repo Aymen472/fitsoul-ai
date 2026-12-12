@@ -28,3 +28,29 @@ export function summarizeDeletionCount(recordsRemoved: Record<string, number>): 
     0,
   );
 }
+
+/** Categories used by data/foods/pakistani_foods.csv; the meal planner pools foods by these. */
+export const FOOD_CATEGORY_OPTIONS: { value: string; label: string }[] = [
+  { value: "bread", label: "Bread / Roti" },
+  { value: "rice", label: "Rice / Pulao" },
+  { value: "daal", label: "Daal & Lentils" },
+  { value: "sabzi", label: "Sabzi / Vegetables" },
+  { value: "meat", label: "Meat, Chicken & Fish" },
+  { value: "eggs_dairy", label: "Eggs & Dairy" },
+  { value: "breakfast", label: "Breakfast" },
+  { value: "snacks", label: "Snacks & Nuts" },
+  { value: "street_food", label: "Street Food" },
+  { value: "fruit", label: "Fruit" },
+  { value: "beverage", label: "Beverage / Chai" },
+  { value: "sweets", label: "Sweets" },
+  { value: "salad_condiment", label: "Salad, Raita & Chutney" },
+];
+
+/** Category choices for the editor, keeping an existing unknown category selectable. */
+export function buildFoodCategoryOptions(current: string): { value: string; label: string }[] {
+  const key = current.trim();
+  if (!key || FOOD_CATEGORY_OPTIONS.some((opt) => opt.value === key)) {
+    return FOOD_CATEGORY_OPTIONS;
+  }
+  return [...FOOD_CATEGORY_OPTIONS, { value: key, label: `${key} (custom)` }];
+}

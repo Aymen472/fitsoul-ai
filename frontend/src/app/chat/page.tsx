@@ -301,7 +301,7 @@ export default function ChatPage() {
                 </div>
                 <div className="space-y-1.5">
                   <h2 className="text-lg font-semibold text-slate-900">
-                    Assalam o alaikum, {user?.fullName ?? "Friend"}!
+                    Assalam o alaikum{user?.fullName ? `, ${user.fullName}` : ""}!
                   </h2>
                   <p className="text-sm text-slate-600">
                     Aaj aap ne kya khaya, sham ki chai mein kya crave ho raha hai, ya dawat ka

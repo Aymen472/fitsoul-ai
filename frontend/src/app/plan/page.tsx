@@ -27,10 +27,13 @@ import {
 } from "@/lib/api";
 import { formatMealTypeLabel } from "@/lib/dashboard-helpers";
 import {
+  buildMealPlanSignature,
   extractGroceryMetadata,
   getDayLabel,
+  loadCachedWeeklyPlan,
   loadCheckedGroceries,
   rebuildWeeklyGroceryList,
+  saveCachedWeeklyPlan,
   saveCheckedGroceries,
   type GroceryMeta,
 } from "@/lib/meal-plan-helpers";
@@ -52,17 +55,29 @@ export default function PlanPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadWeeklyPlan = useCallback(async (userId: string) => {
+  const planSignature = profileRecord ? buildMealPlanSignature(profileRecord) : null;
+
+  const applyWeeklyPlan = useCallback((plan: WeeklyMealPlan) => {
+    setWeeklyPlan(plan);
+    setGroceryMeta(extractGroceryMetadata(plan.grocery_list));
+    setSelectedDayIndex(0);
+    setSwapAttempts({});
+    setLoggedSlots({});
+    setNotice(null);
+  }, []);
+
+  // Generates a fresh week (and caches it). Visiting the page again reuses the cached
+  // week, so the plan — and any swaps — stay stable until the user regenerates or edits
+  // their profile.
+  const loadWeeklyPlan = useCallback(async (userId: string, signature: string | null) => {
     setLoadingPlan(true);
     setError(null);
     try {
       const plan = await generateWeeklyMealPlan(userId, 7);
-      setWeeklyPlan(plan);
-      setGroceryMeta(extractGroceryMetadata(plan.grocery_list));
-      setSelectedDayIndex(0);
-      setSwapAttempts({});
-      setLoggedSlots({});
-      setNotice(null);
+      if (signature) {
+        saveCachedWeeklyPlan(userId, signature, plan);
+      }
+      applyWeeklyPlan(plan);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.detail);
@@ -72,15 +87,20 @@ export default function PlanPage() {
     } finally {
       setLoadingPlan(false);
     }
-  }, []);
+  }, [applyWeeklyPlan]);
 
   useEffect(() => {
     if (!user || !profileRecord) {
       return;
     }
     setCheckedGroceries(loadCheckedGroceries(user.id));
-    void loadWeeklyPlan(user.id);
-  }, [user, profileRecord, loadWeeklyPlan]);
+    const cached = planSignature ? loadCachedWeeklyPlan(user.id, planSignature) : null;
+    if (cached) {
+      applyWeeklyPlan(cached);
+      return;
+    }
+    void loadWeeklyPlan(user.id, planSignature);
+  }, [user, profileRecord, planSignature, loadWeeklyPlan, applyWeeklyPlan]);
 
   const handleToggleGrocery = (foodId: string) => {
     if (!user) {
@@ -129,8 +149,12 @@ export default function PlanPage() {
       );
       const rebuiltGrocery = rebuildWeeklyGroceryList(updatedDays, mergedMeta);
 
+      const updatedPlan: WeeklyMealPlan = { days: updatedDays, grocery_list: rebuiltGrocery };
       setGroceryMeta(mergedMeta);
-      setWeeklyPlan({ days: updatedDays, grocery_list: rebuiltGrocery });
+      setWeeklyPlan(updatedPlan);
+      if (planSignature) {
+        saveCachedWeeklyPlan(user.id, planSignature, updatedPlan);
+      }
       setSwapAttempts((prev) => ({ ...prev, [slotKey]: nextAttempt }));
       setLoggedSlots((prev) => ({ ...prev, [slotKey]: false }));
       setNotice(
@@ -246,7 +270,7 @@ export default function PlanPage() {
               variant="outline"
               size="sm"
               disabled={loadingPlan}
-              onClick={() => void loadWeeklyPlan(user.id)}
+              onClick={() => void loadWeeklyPlan(user.id, planSignature)}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingPlan ? "animate-spin" : ""}`} />
               {loadingPlan ? "Generating..." : "Regenerate Week"}

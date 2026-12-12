@@ -139,7 +139,7 @@ export default function LoginPage() {
                 <Sparkles className="h-3.5 w-3.5 text-[#0f766e]" />
                 History saved across devices
               </span>
-              <Link href="/" className="font-medium text-[#0f766e] hover:underline">
+              <Link href="/welcome" className="font-medium text-[#0f766e] hover:underline">
                 Back to overview
               </Link>
             </div>

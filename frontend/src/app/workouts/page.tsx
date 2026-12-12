@@ -48,7 +48,7 @@ export default function WorkoutsPage() {
   const [routines, setRoutines] = useState<WorkoutRoutine[]>([]);
   const [history, setHistory] = useState<WorkoutLogRecord[]>([]);
   const [activeRoutine, setActiveRoutine] = useState<WorkoutRoutine | null>(null);
-  const [loadingRoutines, setLoadingRoutines] = useState(false);
+  const [loadingRoutines, setLoadingRoutines] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchRoutines = useCallback(async () => {
@@ -308,7 +308,7 @@ export default function WorkoutsPage() {
                       <Badge variant="outline">
                         {routine.duration_minutes} min • {routine.steps.length} steps
                       </Badge>
-                      <Badge variant="teal">~{estBurn} kcal</Badge>
+                      <Badge variant="teal">~{Math.round(estBurn)} kcal</Badge>
                       {routine.contraindications.map((flag) => (
                         <Badge key={flag} variant="rose">
                           Caution: {flag}

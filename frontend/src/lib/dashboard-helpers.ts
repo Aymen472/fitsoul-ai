@@ -94,3 +94,19 @@ export function formatMealTypeLabel(mealType: string): string {
   }
   return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "Meal";
 }
+
+const CLINICAL_RULE_LABELS: Record<string, string> = {
+  default: "Standard Balanced Rules",
+  pcos: "PCOS Rules",
+  diabetes_t2: "Type-2 Diabetes Rules",
+  hypertension: "Hypertension (Low Sodium)",
+  hypothyroid: "Hypothyroid Rules",
+};
+
+export function formatClinicalRuleLabel(rule: string): string {
+  const key = rule.trim().toLowerCase();
+  if (key in CLINICAL_RULE_LABELS) {
+    return CLINICAL_RULE_LABELS[key];
+  }
+  return key ? key.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()) : "Rules";
+}

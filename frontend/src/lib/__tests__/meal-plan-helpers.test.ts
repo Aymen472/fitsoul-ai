@@ -1,13 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GroceryItem, ValidatedMealPlan } from "@/lib/api";
+import type { GroceryItem, ProfileRecord, ValidatedMealPlan, WeeklyMealPlan } from "@/lib/api";
 import {
+  buildMealPlanSignature,
   computeGroceryProgress,
   extractGroceryMetadata,
   formatGroceryCategoryLabel,
   getDayLabel,
   groupGroceryByCategory,
+  loadCachedWeeklyPlan,
   rebuildWeeklyGroceryList,
+  saveCachedWeeklyPlan,
 } from "@/lib/meal-plan-helpers";
 
 describe("meal plan helpers", () => {
@@ -18,6 +21,8 @@ describe("meal plan helpers", () => {
     expect(formatGroceryCategoryLabel("daal")).toBe("Daal & Lentils");
     expect(formatGroceryCategoryLabel("eggs_dairy")).toBe("Eggs, Milk & Dahi");
     expect(formatGroceryCategoryLabel("custom_spices")).toBe("Custom Spices");
+    expect(formatGroceryCategoryLabel("meat")).toBe("Meat, Chicken & Fish");
+    expect(formatGroceryCategoryLabel("beverage")).toBe("Chai & Drinks");
   });
 
   it("groups groceries by aisle label and sorts items alphabetically", () => {
@@ -160,5 +165,81 @@ describe("meal plan helpers", () => {
       total: 0,
       percent: 0,
     });
+  });
+});
+
+function makeProfileRecord(overrides: { calories?: number; allergies?: string[] } = {}): ProfileRecord {
+  return {
+    user_id: "u1",
+    email: null,
+    full_name: null,
+    phone: null,
+    profile: {
+      age: 28,
+      gender: "female",
+      height_cm: 165,
+      weight_kg: 75,
+      activity_level: "sedentary",
+      goal: "lose",
+      conditions: ["pcos"],
+      high_risk_conditions: [],
+      is_pregnant: false,
+      on_regular_medication: false,
+      diet_type: "non_veg",
+      allergies: overrides.allergies ?? [],
+      dislikes: [],
+      timezone: "Asia/Karachi",
+      bmi: 27.5,
+      is_high_risk: false,
+      high_risk_reasons: [],
+      supplements_allowed: true,
+    },
+    targets: {
+      calories: overrides.calories ?? 1376,
+      bmr: 1480,
+      tdee: 1776,
+      protein_g: 103,
+      carbs_g: 103,
+      fat_g: 61,
+      fiber_g: 30,
+      water_ml: 2625,
+      sodium_mg_max: 2300,
+      max_carbs_per_meal_g: null,
+      forbidden_tags: [],
+      required_tags: [],
+      applied_rules: ["pcos"],
+      warnings: [],
+    },
+  };
+}
+
+describe("weekly meal plan cache", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("changes the plan signature when plan-shaping profile fields change", () => {
+    const base = buildMealPlanSignature(makeProfileRecord());
+    expect(buildMealPlanSignature(makeProfileRecord())).toBe(base);
+    expect(buildMealPlanSignature(makeProfileRecord({ calories: 1500 }))).not.toBe(base);
+    expect(buildMealPlanSignature(makeProfileRecord({ allergies: ["nuts"] }))).not.toBe(base);
+  });
+
+  it("reuses a cached week only while the signature matches", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
+      },
+    });
+
+    const plan = { days: [{ day: 1 }], grocery_list: [] } as unknown as WeeklyMealPlan;
+    expect(loadCachedWeeklyPlan("u1", "sig-a")).toBeNull();
+
+    saveCachedWeeklyPlan("u1", "sig-a", plan);
+    expect(loadCachedWeeklyPlan("u1", "sig-a")).toEqual(plan);
+    expect(loadCachedWeeklyPlan("u1", "sig-b")).toBeNull();
+    expect(loadCachedWeeklyPlan("u2", "sig-a")).toBeNull();
   });
 });

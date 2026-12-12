@@ -36,6 +36,7 @@ import {
   type QuickMealLogRequest,
 } from "@/lib/api";
 import { formatPatternLabel } from "@/lib/chat-helpers";
+import { formatClinicalRuleLabel } from "@/lib/dashboard-helpers";
 import {
   buildReferralShareUrl,
   buildWhatsAppInviteUrl,
@@ -331,7 +332,7 @@ export default function HomePage() {
                 <div className="flex flex-wrap gap-2">
                   {targets.applied_rules.map((rule) => (
                     <Badge key={rule} variant="teal">
-                      {rule}
+                      {formatClinicalRuleLabel(rule)}
                     </Badge>
                   ))}
                   {targets.max_carbs_per_meal_g !== null && (

@@ -34,7 +34,11 @@ import {
   type AdminUserSummary,
   type FlaggedMessageRecord,
 } from "@/lib/api";
-import { formatRevenueSummary, formatUsdCost } from "@/lib/admin-helpers";
+import {
+  buildFoodCategoryOptions,
+  formatRevenueSummary,
+  formatUsdCost,
+} from "@/lib/admin-helpers";
 import { formatMessageTime } from "@/lib/chat-helpers";
 
 type AdminTab = "overview" | "users" | "safety" | "foods";
@@ -52,7 +56,7 @@ export default function AdminPage() {
   const [foodId, setFoodId] = useState("");
   const [foodName, setFoodName] = useState("");
   const [urduName, setUrduName] = useState("");
-  const [category, setCategory] = useState("curry");
+  const [category, setCategory] = useState("meat");
   const [servingDesc, setServingDesc] = useState("1 cup (200g)");
   const [grams, setGrams] = useState("200");
   const [kcal, setKcal] = useState("220");
@@ -64,7 +68,7 @@ export default function AdminPage() {
   const [giCategory, setGiCategory] = useState<"low" | "medium" | "high">("low");
   const [tagsText, setTagsText] = useState("desi, pcos_friendly");
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [savingFood, setSavingFood] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -146,7 +150,7 @@ export default function AdminPage() {
     setFoodId("");
     setFoodName("");
     setUrduName("");
-    setCategory("curry");
+    setCategory("meat");
     setServingDesc("1 cup (200g)");
     setGrams("200");
     setKcal("220");
@@ -506,13 +510,18 @@ export default function AdminPage() {
                     <Label htmlFor="food-category" className="text-xs">
                       Category
                     </Label>
-                    <Input
+                    <Select
                       id="food-category"
-                      placeholder="curry"
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                       required
-                    />
+                    >
+                      {buildFoodCategoryOptions(category).map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
                   </div>
                 </div>
 

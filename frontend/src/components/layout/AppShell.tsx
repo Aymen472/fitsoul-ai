@@ -41,7 +41,7 @@ const DESKTOP_EXTRA_NAV = [
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, signOut } = useAuth();
+  const { user, isLoading, signOut } = useAuth();
 
   if (pathname === "/login" || pathname === "/welcome") {
     return (
@@ -92,7 +92,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t border-slate-100 p-4 space-y-3">
-          {user ? (
+          {isLoading ? (
+            <div
+              aria-label="Loading account"
+              className="h-[104px] animate-pulse rounded-xl bg-slate-100"
+            />
+          ) : user ? (
             <div className="rounded-xl bg-slate-50 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-sm font-semibold text-slate-900">{user.fullName}</p>
@@ -162,7 +167,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <CreditCard className="h-4 w-4" />
             </Link>
-            {user ? (
+            {isLoading ? (
+              <div aria-label="Loading account" className="h-8 w-20 animate-pulse rounded-lg bg-slate-100" />
+            ) : user ? (
               <Button variant="ghost" size="sm" onClick={handleSignOut}>
                 <LogOut className="h-4 w-4" />
                 <span className="sr-only sm:not-sr-only">Sign out</span>

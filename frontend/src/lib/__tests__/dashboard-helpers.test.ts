@@ -4,6 +4,7 @@ import {
   MOOD_OPTIONS,
   buildSparklinePoints,
   clampPercent,
+  formatClinicalRuleLabel,
   formatMealTypeLabel,
   formatShortDate,
 } from "@/lib/dashboard-helpers";
@@ -43,5 +44,12 @@ describe("dashboard helpers", () => {
     expect(formatMealTypeLabel("breakfast")).toBe("Breakfast");
     expect(formatMealTypeLabel("DINNER")).toBe("Dinner");
     expect(formatMealTypeLabel("sehri")).toBe("Sehri");
+  });
+
+  it("formats clinical rule ids into readable badge labels", () => {
+    expect(formatClinicalRuleLabel("pcos")).toBe("PCOS Rules");
+    expect(formatClinicalRuleLabel("diabetes_t2")).toBe("Type-2 Diabetes Rules");
+    expect(formatClinicalRuleLabel("default")).toBe("Standard Balanced Rules");
+    expect(formatClinicalRuleLabel("new_rule")).toBe("New Rule");
   });
 });
